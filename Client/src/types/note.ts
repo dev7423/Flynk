@@ -11,4 +11,7 @@ export interface Note {
     x: number;
     y: number;
     color: NoteColor;
+    boardId: string;
+    createdAt: string;
+    updatedAt: string;
 }

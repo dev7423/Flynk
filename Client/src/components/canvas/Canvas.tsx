@@ -1,4 +1,4 @@
-import { useRef, useEffect } from "react";
+import { useRef, useEffect, useState } from "react";
 import type { MouseEvent, PointerEvent,WheelEvent } from "react";
 import type { ToolType } from "../layout/FloatingToolbar";
 import type { Note, NoteColor } from "../../types/note";
@@ -27,8 +27,10 @@ interface DragInfo {
     id: string;
     offsetX: number;
     offsetY: number;
+    x: number;
+    y: number;
+    moved: boolean;
 }
-
 const Canvas = ({
     notes,
     activeTool,
@@ -43,6 +45,12 @@ const Canvas = ({
     const dragRef = useRef<DragInfo | null>(null);
     const panRef = useRef<PanInfo | null>(null);
     const spacePressedRef = useRef(false);
+    const canvasRef = useRef<HTMLElement | null>(null);
+    const [dragPosition, setDragPosition] = useState<{
+        id: string;
+        x: number;
+        y: number;
+    } | null>(null);
 
     const handleCanvasClick = (event: MouseEvent<HTMLDivElement>) => {
         if (activeTool !== "sticky") return;
@@ -67,8 +75,10 @@ const Canvas = ({
     const handlePointerDown = (
         event: PointerEvent<HTMLDivElement>
     ) => {
+        console.log("Pointer down:", event.target);
         // Start panning
         if (event.button === 1 || (event.button === 0 && spacePressedRef.current)) {
+            console.log("Canvas panning started");
             event.preventDefault();
 
             panRef.current = {
@@ -93,13 +103,25 @@ const Canvas = ({
         // Don't start dragging when clicking the textarea or delete button.
         if (target.closest("textarea, button")) return;
 
+        event.preventDefault();
+
 
         const rect = noteElement.getBoundingClientRect();
 
+        const noteId = noteElement.dataset.noteId!;
+
+        const note = notes.find((item) => item.id === noteId);
+
+        if (!note) return;
+
+        console.log("Note dragging started");
         dragRef.current = {
-            id: noteElement.dataset.noteId!,
+            id: noteId,
             offsetX: (event.clientX - rect.left) / zoom,
             offsetY: (event.clientY - rect.top) / zoom,
+            x: note.x,
+            y: note.y,
+            moved: false,
         };
 
         event.currentTarget.setPointerCapture(event.pointerId);
@@ -109,6 +131,7 @@ const Canvas = ({
     const handlePointerMove = (
         event: PointerEvent<HTMLDivElement>
     ) => {
+        console.log("Pointer move:", event.clientX, event.clientY);
         if (panRef.current) {
             const { startX, startY, scrollLeft, scrollTop } = panRef.current;
 
@@ -135,26 +158,44 @@ const Canvas = ({
             (event.clientY - canvasRect.top +
                 event.currentTarget.scrollTop) / zoom - offsetY;
 
-        onMoveNote(id, x, y);
+        dragRef.current.x = x;
+        dragRef.current.y = y;
+        dragRef.current.moved = true;
+
+        setDragPosition({ id, x, y });
     };
 
     // Stop dragging
     const handlePointerUp = () => {
-        panRef.current = null;
+        console.log("Pointer up");
+        if (panRef.current) {
+            panRef.current = null;
+            return;
+        }
+
+        if (dragRef.current) {
+            const { id, x, y, moved } = dragRef.current;
+
+            if (moved) {
+                onMoveNote(id, x, y);
+            }
+        }
+
         dragRef.current = null;
+        setDragPosition(null);
     };
 
-    const handleWheel = (event: WheelEvent<HTMLDivElement>) => {
-        // if (!event.ctrlKey) return;
+    // const handleWheel = (event: WheelEvent<HTMLDivElement>) => {
+    //     // if (!event.ctrlKey) return;
 
-        event.preventDefault();
+    //     event.preventDefault();
 
-        const change = event.deltaY < 0 ? 0.1 : -0.1;
+    //     const change = event.deltaY < 0 ? 0.1 : -0.1;
 
-        onZoomChange(
-            Math.min(2, Math.max(0.25, zoom + change))
-        );
-    };
+    //     onZoomChange(
+    //         Math.min(2, Math.max(0.25, zoom + change))
+    //     );
+    // };
 
 
     useEffect(() => {
@@ -180,6 +221,39 @@ const Canvas = ({
         };
     }, []);
 
+
+    useEffect(() => {
+        const canvas = canvasRef.current;
+        if (!canvas) return;
+
+        canvas.scrollLeft = (canvas.scrollWidth - canvas.clientWidth) / 2;
+        canvas.scrollTop = (canvas.scrollHeight - canvas.clientHeight) / 2;
+    }, []);
+
+
+    useEffect(() => {
+        const canvas = canvasRef.current;
+        if (!canvas) return;
+
+        const handleWheel = (event: globalThis.WheelEvent) => {
+            event.preventDefault();
+
+            const change = event.deltaY < 0 ? 0.1 : -0.1;
+
+            onZoomChange(
+                Math.min(2, Math.max(0.25, zoom + change))
+            );
+        };
+
+        canvas.addEventListener("wheel", handleWheel, {
+            passive: false,
+        });
+
+        return () => {
+            canvas.removeEventListener("wheel", handleWheel);
+        };
+    }, [zoom, onZoomChange]);
+
     return (
         <main
             onClick={handleCanvasClick}
@@ -187,8 +261,9 @@ const Canvas = ({
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
             onPointerCancel={handlePointerUp}
-            onWheel={handleWheel}
-            className={`relative w-full h-full overflow-auto select-none
+            // onWheel={handleWheel}
+            ref={canvasRef}
+            className={`relative w-full h-full overflow-auto select-none touch-none
         bg-[#fafafa]
         bg-[radial-gradient(circle,_#d1d5db_1px,_transparent_1px)]
         [background-size:22px_22px]
@@ -197,7 +272,7 @@ const Canvas = ({
         >
             <div
                 className="relative 
-                w-[3000px] h-[2000px]
+                w-[6000px] h-[4000px]
                 "
                 style={{
                     transform: `scale(${zoom})`,
@@ -205,9 +280,14 @@ const Canvas = ({
                 }}
             >
                 {notes.map((note) => (
-                    <StickyNote                                                                                                                                                                
+                    <StickyNote
                         key={note.id}
                         note={note}
+                        position={
+                            dragPosition?.id === note.id
+                                ? { x: dragPosition.x, y: dragPosition.y }
+                                : undefined
+                        }
                         onDelete={onDeleteNote}
                         onUpdate={onUpdateNote}
                         onColorChange={onColorChange}
