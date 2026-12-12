@@ -1,3 +1,5 @@
+
+import { useState, useEffect } from "react";
 import { X } from "lucide-react";
 import type { Note, NoteColor } from "../../types/note";
 
@@ -6,6 +8,7 @@ interface StickyNoteProps {
     onDelete: (id: string) => void;
     onUpdate: (id: string, text: string) => void;
     onColorChange: (id: string, color: NoteColor) => void;
+    position?: { x: number; y: number };
 }
 
 const colorStyles = {
@@ -16,12 +19,43 @@ const colorStyles = {
     purple: "bg-purple-200",
 };
 
-function StickyNote({ note, onDelete, onUpdate, onColorChange }: StickyNoteProps) {
+function StickyNote({
+    note,
+    onDelete,
+    onUpdate,
+    onColorChange,
+    position
+}: StickyNoteProps) {
+    const [text, setText] = useState(note.text);
+
+    // Sync local text when note changes externally
+    useEffect(() => {
+        setText(note.text);
+    }, [note.id, note.text]);
+
+    // Save after 500ms without typing
+    useEffect(() => {
+        if (text === note.text) return;
+
+        const timer = setTimeout(() => {
+            onUpdate(note.id, text);
+        }, 500);
+
+        return () => clearTimeout(timer);
+    }, [text, note.id, note.text, onUpdate]);
+
     return (
         <div
             data-note-id={note.id}
-            className={`absolute w-48 min-h-40 p-3 shadow-md rounded-sm ${colorStyles[note.color]}`}
-            style={{ left: note.x, top: note.y }}
+            className={`absolute w-48 min-h-40 p-3 
+                shadow-[2px_3px_8px_rgba(0,0,0,0.12)]
+                hover:shadow-[4px_6px_14px_rgba(0,0,0,0.18)]
+                transition-shadow duration-200
+                 rounded-sm ${colorStyles[note.color]}`}
+            style={{
+                left: position?.x ?? note.x,
+                top: position?.y ?? note.y,
+            }}
         >
             <div className="flex justify-end mb-2">
                 <button
@@ -34,12 +68,13 @@ function StickyNote({ note, onDelete, onUpdate, onColorChange }: StickyNoteProps
             </div>
 
             <textarea
-                value={note.text}
-                onChange={(event) => onUpdate(note.id, event.target.value)}
+                value={text}
+                onChange={(event) => setText(event.target.value)}
                 onPointerDown={(event) => event.stopPropagation()}
                 placeholder="Write something..."
                 className="w-full h-28 resize-none bg-transparent outline-none text-gray-800 text-sm placeholder:text-gray-500 select-text"
             />
+
             <div className="flex gap-2 mt-2">
                 {(["yellow", "pink", "blue", "green", "purple"] as NoteColor[]).map(
                     (color) => (
@@ -47,7 +82,9 @@ function StickyNote({ note, onDelete, onUpdate, onColorChange }: StickyNoteProps
                             key={color}
                             onClick={() => onColorChange(note.id, color)}
                             onPointerDown={(event) => event.stopPropagation()}
-                            className={`w-5 h-5 rounded-full border ${note.color === color ? "border-gray-800" : "border-transparent"
+                            className={`w-5 h-5 rounded-full border ${note.color === color
+                                    ? "border-gray-800"
+                                    : "border-transparent"
                                 } ${colorStyles[color]}`}
                             aria-label={`Change note color to ${color}`}
                         />

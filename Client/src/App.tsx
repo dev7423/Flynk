@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState,useEffect } from "react";
 import TopBar from "./components/layout/TopBar";
 import FloatingToolbar, {
   type ToolType,
@@ -7,59 +7,92 @@ import FloatingToolbar, {
 import Canvas from "./components/canvas/Canvas";
 import type { Note, NoteColor } from "./types/note";
 import ZoomControls from "./components/ui/ZoomControls";
+// import { useAppSelector } from "./app/hooks";
+import { useAppDispatch, useAppSelector } from "./app/hooks";
+import { fetchDefaultBoard } from "./features/board/boardSlices.ts";
+import {
+  fetchNotes,
+  createNote,
+  deleteNoteById,
+  updateNoteById,
+  moveNoteById,
+  changeNoteColorById,
+} from "./features/notes/noteSlices.ts";
 
 function App() {
-  const [activeTool, setActiveTool] =
-    useState<ToolType>("select");
+  const [activeTool, setActiveTool] = useState<ToolType>("select");
   const [zoom, setZoom] = useState(1);
-  const [notes, setNotes] = useState<Note[]>([]);
+
+  const dispatch = useAppDispatch();
+  const notes = useAppSelector((state) => state.notes.notes);
+  const boardState = useAppSelector((state) => state.board);
+  
+
+  const { board, loading, error } = useAppSelector(
+    (state) => state.board
+  );
+
+  useEffect(() => {
+    dispatch(fetchDefaultBoard());
+  }, [dispatch]);
+
+  useEffect(() => {
+    if (boardState.board?.id) {
+      dispatch(fetchNotes(boardState.board.id));
+    }
+  }, [boardState.board?.id, dispatch]);
+
 
   const addNote = (x: number, y: number) => {
-    const newNote: Note = {
-      id: crypto.randomUUID(),
-      text: "",
-      x,
-      y,
-      color: "yellow",
-    };
+    if (!boardState.board?.id) return;
 
-  setNotes((prev) => [...prev, newNote]);
+    dispatch(
+      createNote({
+        boardId: boardState.board.id,
+        data: {
+          text: "",
+          x,
+          y,
+          color: "yellow",
+        },
+      })
+    );
+
     setActiveTool("select");
   };
 
   const deleteNote = (id: string) => {
-    setNotes((prev) => prev.filter((note) => note.id !== id));
+    dispatch(deleteNoteById(id));
   };
-
   const updateNote = (id: string, text: string) => {
-    setNotes((prev) =>
-      prev.map((note) =>
-        note.id === id ? { ...note, text } : note
-      )
+    dispatch(
+      updateNoteById({
+        noteId: id,
+        data: { text },
+      })
     );
   };
-
   const moveNote = (id: string, x: number, y: number) => {
-    setNotes((prev) =>
-      prev.map((note) =>
-        note.id === id
-          ? { ...note, x, y }
-          : note
-      )
+    dispatch(
+      moveNoteById({
+        noteId: id,
+        data: { x, y },
+      })
     );
   };
-
   const changeNoteColor = (id: string, color: NoteColor) => {
-    setNotes((prev) =>
-      prev.map((note) =>
-        note.id === id ? { ...note, color } : note
-      )
+    dispatch(
+      changeNoteColorById({
+        noteId: id,
+        color,
+      })
     );
   };
+  
 
   return (
     <div className="h-screen w-screen flex flex-col overflow-hidden">
-      <TopBar boardName="Untitled Board" />
+      <TopBar boardName={board?.name ??"Untitled Board"} />
 
       <div className="flex-1 relative overflow-hidden">
         <FloatingToolbar
