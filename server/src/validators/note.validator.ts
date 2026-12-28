@@ -6,6 +6,8 @@ export const createNoteSchema = z.object({
     x: z.number().finite().optional(),
     y: z.number().finite().optional(),
     color: z.string().min(1).max(30).optional(),
+    width: z.number().positive().finite().optional(),
+    height: z.number().positive().finite().optional(),   
 });
 
 // Validation for updating a note
