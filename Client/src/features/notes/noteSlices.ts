@@ -43,6 +43,15 @@ interface NoteState {
             updatedColor: Note["color"];
         }
     >;
+    pendingResizes: Record<string, PendingResize>;
+}
+
+interface PendingResize {
+    noteId: string;
+    previousWidth: number;
+    previousHeight: number;
+    updatedWidth: number;
+    updatedHeight: number;
 }
 
 const initialState: NoteState = {
@@ -53,7 +62,48 @@ const initialState: NoteState = {
     pendingUpdates: {},
     pendingMoves:{},
     pendingColors: {},
+    pendingResizes: {},
 };
+
+interface CreateNotePayload {
+    boardId: string;
+    data: {
+        text: string;
+        x: number;
+        y: number;
+        color: Note["color"];
+        width?: number;
+        height?: number;
+    };
+}
+
+interface UpdateNotePayload {
+    noteId: string;
+    data: {
+        text: string;
+    };
+}
+
+interface MoveNotePayload {
+    noteId: string;
+    data: {
+        x: number;
+        y: number;
+    };
+}
+
+interface ResizeNotePayload {
+    noteId: string;
+    data: {
+        width: number;
+        height: number;
+    };
+}
+
+interface ChangeNoteColorPayload {
+    noteId: string;
+    color: Note["color"];
+}
 
 // Fetch all notes belonging to a board
 export const fetchNotes = createAsyncThunk<
@@ -72,16 +122,6 @@ export const fetchNotes = createAsyncThunk<
         }
     }
 );
-
-interface CreateNotePayload {
-    boardId: string;
-    data: {
-        text: string;
-        x: number;
-        y: number;
-        color: Note["color"];
-    };
-}
 
 export const createNote = createAsyncThunk<
     Note,
@@ -103,8 +143,6 @@ export const createNote = createAsyncThunk<
     }
 );
 
-
-
 export const deleteNoteById = createAsyncThunk<
     void,
     string,
@@ -119,14 +157,6 @@ export const deleteNoteById = createAsyncThunk<
         }
     }
 );
-
-
-interface UpdateNotePayload {
-    noteId: string;
-    data: {
-        text: string;
-    };
-}
 
 export const updateNoteById = createAsyncThunk<
     void,
@@ -143,14 +173,6 @@ export const updateNoteById = createAsyncThunk<
     }
 );
 
-interface MoveNotePayload {
-    noteId: string;
-    data: {
-        x: number;
-        y: number;
-    };
-}
-
 export const moveNoteById = createAsyncThunk<
     void,
     MoveNotePayload,
@@ -166,12 +188,21 @@ export const moveNoteById = createAsyncThunk<
     }
 );
 
-
-interface ChangeNoteColorPayload {
-    noteId: string;
-    color: Note["color"];
-}
-
+export const resizeNoteById = createAsyncThunk<
+    void,
+    ResizeNotePayload,
+    { rejectValue: string }
+>(
+    "notes/resizeNote",
+    async ({ noteId, data }, { rejectWithValue }) => {
+        try {
+            await api.patch(`/notes/${noteId}`, data);
+        } catch {
+            return rejectWithValue("Failed to resize note");
+        }
+    }
+);
+ 
 export const changeNoteColorById = createAsyncThunk<
     void,
     ChangeNoteColorPayload,
@@ -222,6 +253,8 @@ const noteSlice = createSlice({
                     text: data.text,
                     x: data.x,
                     y: data.y,
+                    width: data.width ?? 192,
+                    height: data.height ?? 160,
                     color: data.color,
                     createdAt: now,
                     updatedAt: now,
@@ -428,7 +461,52 @@ const noteSlice = createSlice({
                 }
 
                 state.error = action.payload ?? "Failed to change note color";
+            })
+            
+            .addCase(resizeNoteById.pending, (state, action) => {
+                const { noteId, data } = action.meta.arg;
+
+                const note = state.notes.find((note) => note.id === noteId);
+
+                if (!note) return;
+
+                state.pendingResizes[action.meta.requestId] = {
+                    noteId,
+                    previousWidth: note.width,
+                    previousHeight: note.height,
+                    updatedWidth: data.width,
+                    updatedHeight: data.height,
+                };
+
+                note.width = data.width;
+                note.height = data.height;
+            })
+            .addCase(resizeNoteById.fulfilled, (state, action) => {
+                delete state.pendingResizes[action.meta.requestId];
+            })
+            .addCase(resizeNoteById.rejected, (state, action) => {
+                const pending = state.pendingResizes[action.meta.requestId];
+
+                if (!pending) return;
+
+                const note = state.notes.find(
+                    (note) => note.id === pending.noteId
+                );
+
+                if (
+                    note &&
+                    note.width === pending.updatedWidth &&
+                    note.height === pending.updatedHeight
+                ) {
+                    note.width = pending.previousWidth;
+                    note.height = pending.previousHeight;
+                }
+
+                delete state.pendingResizes[action.meta.requestId];
+
+                state.error = action.payload ?? "Failed to resize note";
             });
+            
                         
     },
 });

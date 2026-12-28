@@ -10,6 +10,8 @@ export interface Note {
     text: string;
     x: number;
     y: number;
+    width: number;
+    height: number;
     color: NoteColor;
     boardId: string;
     createdAt: string;

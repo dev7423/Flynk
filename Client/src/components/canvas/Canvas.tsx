@@ -1,5 +1,5 @@
 import { useRef, useEffect, useState } from "react";
-import type { MouseEvent, PointerEvent,WheelEvent } from "react";
+import type { MouseEvent, PointerEvent} from "react";
 import type { ToolType } from "../layout/FloatingToolbar";
 import type { Note, NoteColor } from "../../types/note";
 import StickyNote from "./StickyNote";
@@ -12,6 +12,7 @@ interface CanvasProps {
     onDeleteNote: (id: string) => void;
     onUpdateNote: (id: string, text: string) => void;
     onMoveNote: (id: string, x: number, y: number) => void;
+    onResizeNote: (id: string, width: number, height: number) => void;
     onColorChange: (id: string, color: NoteColor) => void;
     onZoomChange: (zoom: number) => void;
 }
@@ -31,6 +32,15 @@ interface DragInfo {
     y: number;
     moved: boolean;
 }
+
+interface ResizeInfo {
+    id: string;
+    startX: number;
+    startY: number;
+    width: number;
+    height: number;
+}
+
 const Canvas = ({
     notes,
     activeTool,
@@ -38,6 +48,7 @@ const Canvas = ({
     onDeleteNote,
     onUpdateNote,
     onMoveNote,
+    onResizeNote,
     onColorChange,
     zoom,
     onZoomChange
@@ -46,6 +57,14 @@ const Canvas = ({
     const panRef = useRef<PanInfo | null>(null);
     const spacePressedRef = useRef(false);
     const canvasRef = useRef<HTMLElement | null>(null);
+    const resizeRef = useRef<ResizeInfo | null>(null);
+
+    const [resizeSize, setResizeSize] = useState<{
+        id: string;
+        width: number;
+        height: number;
+    } | null>(null);
+
     const [dragPosition, setDragPosition] = useState<{
         id: string;
         x: number;
@@ -114,6 +133,22 @@ const Canvas = ({
 
         if (!note) return;
 
+        // Check if the user clicked the resize handle
+        if (target.closest("[data-resize-handle]")) {
+            event.preventDefault();
+
+            resizeRef.current = {
+                id: noteId,
+                startX: event.clientX,
+                startY: event.clientY,
+                width: note.width,
+                height: note.height,
+            };
+
+            event.currentTarget.setPointerCapture(event.pointerId);
+            return;
+        }
+
         console.log("Note dragging started");
         dragRef.current = {
             id: noteId,
@@ -143,6 +178,29 @@ const Canvas = ({
 
             return;
         }
+        // Handle note resizing
+        if (resizeRef.current) {
+            const { id, startX, startY, width, height } = resizeRef.current;
+
+            const newWidth = Math.max(
+                120,
+                width + (event.clientX - startX) / zoom
+            );
+
+            const newHeight = Math.max(
+                100,
+                height + (event.clientY - startY) / zoom
+            );
+
+            setResizeSize({
+                id,
+                width: newWidth,
+                height: newHeight,
+            });
+
+            return;
+        }
+
         if (!dragRef.current) return;
 
         const canvas = event.currentTarget;
@@ -168,6 +226,18 @@ const Canvas = ({
     // Stop dragging
     const handlePointerUp = () => {
         console.log("Pointer up");
+        // Finish resizing
+        if (resizeRef.current) {
+            if (resizeSize) {
+                const { id, width, height } = resizeSize;
+                onResizeNote(id, width, height);
+            }
+
+            resizeRef.current = null;
+            setResizeSize(null);
+            return;
+        }
+
         if (panRef.current) {
             panRef.current = null;
             return;
@@ -286,6 +356,16 @@ const Canvas = ({
                         position={
                             dragPosition?.id === note.id
                                 ? { x: dragPosition.x, y: dragPosition.y }
+                                : undefined
+                        }
+                        width={
+                            resizeSize?.id === note.id
+                                ? resizeSize.width
+                                : undefined
+                        }
+                        height={
+                            resizeSize?.id === note.id
+                                ? resizeSize.height
                                 : undefined
                         }
                         onDelete={onDeleteNote}

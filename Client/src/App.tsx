@@ -5,7 +5,7 @@ import FloatingToolbar, {
 } from "./components/layout/FloatingToolbar";
 
 import Canvas from "./components/canvas/Canvas";
-import type { Note, NoteColor } from "./types/note";
+import type {NoteColor } from "./types/note";
 import ZoomControls from "./components/ui/ZoomControls";
 // import { useAppSelector } from "./app/hooks";
 import { useAppDispatch, useAppSelector } from "./app/hooks";
@@ -17,6 +17,7 @@ import {
   updateNoteById,
   moveNoteById,
   changeNoteColorById,
+  resizeNoteById,
 } from "./features/notes/noteSlices.ts";
 
 function App() {
@@ -28,7 +29,7 @@ function App() {
   const boardState = useAppSelector((state) => state.board);
   
 
-  const { board, loading, error } = useAppSelector(
+  const { board} = useAppSelector(
     (state) => state.board
   );
 
@@ -80,6 +81,14 @@ function App() {
       })
     );
   };
+  const resizeNote = (id: string, width: number, height: number) => {
+    dispatch(
+      resizeNoteById({
+        noteId: id,
+        data: { width, height },
+      })
+    );
+  };
   const changeNoteColor = (id: string, color: NoteColor) => {
     dispatch(
       changeNoteColorById({
@@ -107,6 +116,7 @@ function App() {
           onDeleteNote={deleteNote}
           onUpdateNote={updateNote}
           onMoveNote={moveNote}
+          onResizeNote={resizeNote}
           onColorChange={changeNoteColor}
           zoom={zoom}
           onZoomChange={setZoom}
