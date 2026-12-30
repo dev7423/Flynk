@@ -15,13 +15,16 @@ interface CanvasProps {
     onResizeNote: (id: string, width: number, height: number) => void;
     onColorChange: (id: string, color: NoteColor) => void;
     onZoomChange: (zoom: number) => void;
+    cameraX: number;
+    cameraY: number;
+    onCameraPositionChange: (x: number, y: number) => void;
 }
 
 interface PanInfo {
     startX: number;
     startY: number;
-    scrollLeft: number;
-    scrollTop: number;
+    cameraX: number;
+    cameraY: number;
 }
 
 interface DragInfo {
@@ -51,13 +54,17 @@ const Canvas = ({
     onResizeNote,
     onColorChange,
     zoom,
-    onZoomChange
+    onZoomChange,
+    cameraX,
+    cameraY,
+    onCameraPositionChange,
 }: CanvasProps) => {
     const dragRef = useRef<DragInfo | null>(null);
     const panRef = useRef<PanInfo | null>(null);
     const spacePressedRef = useRef(false);
     const canvasRef = useRef<HTMLElement | null>(null);
     const resizeRef = useRef<ResizeInfo | null>(null);
+    const hasCenteredRef = useRef(false);
 
     const [resizeSize, setResizeSize] = useState<{
         id: string;
@@ -82,10 +89,10 @@ const Canvas = ({
         const rect = event.currentTarget.getBoundingClientRect();
 
         const x =
-            (event.clientX - rect.left + event.currentTarget.scrollLeft) / zoom;
+            (event.clientX - rect.left - cameraX) / zoom;
 
         const y =
-            (event.clientY - rect.top + event.currentTarget.scrollTop) / zoom;
+            (event.clientY - rect.top - cameraY) / zoom;
 
         onAddNote(x, y);
     };
@@ -103,8 +110,8 @@ const Canvas = ({
             panRef.current = {
                 startX: event.clientX,
                 startY: event.clientY,
-                scrollLeft: event.currentTarget.scrollLeft,
-                scrollTop: event.currentTarget.scrollTop,
+                cameraX,
+                cameraY,
             };
 
             event.currentTarget.setPointerCapture(event.pointerId);
@@ -168,13 +175,15 @@ const Canvas = ({
     ) => {
         console.log("Pointer move:", event.clientX, event.clientY);
         if (panRef.current) {
-            const { startX, startY, scrollLeft, scrollTop } = panRef.current;
+            const { startX, startY, cameraX, cameraY } = panRef.current;
 
             const deltaX = event.clientX - startX;
             const deltaY = event.clientY - startY;
 
-            event.currentTarget.scrollLeft = scrollLeft - deltaX;
-            event.currentTarget.scrollTop = scrollTop - deltaY;
+            onCameraPositionChange(
+                cameraX + deltaX,
+                cameraY + deltaY
+            );
 
             return;
         }
@@ -209,12 +218,10 @@ const Canvas = ({
         const { id, offsetX, offsetY } = dragRef.current;
 
         const x =
-            (event.clientX - canvasRect.left +
-                event.currentTarget.scrollLeft) / zoom - offsetX;
+            (event.clientX - canvasRect.left - cameraX) / zoom - offsetX;
 
         const y =
-            (event.clientY - canvasRect.top +
-                event.currentTarget.scrollTop) / zoom - offsetY;
+            (event.clientY - canvasRect.top - cameraY) / zoom - offsetY;
 
         dragRef.current.x = x;
         dragRef.current.y = y;
@@ -292,14 +299,26 @@ const Canvas = ({
     }, []);
 
 
+    // useEffect(() => {
+    //     const canvas = canvasRef.current;
+    //     if (!canvas) return;
+
+    //     canvas.scrollLeft = (canvas.scrollWidth - canvas.clientWidth) / 2;
+    //     canvas.scrollTop = (canvas.scrollHeight - canvas.clientHeight) / 2;
+    // }, []);
+
     useEffect(() => {
         const canvas = canvasRef.current;
-        if (!canvas) return;
 
-        canvas.scrollLeft = (canvas.scrollWidth - canvas.clientWidth) / 2;
-        canvas.scrollTop = (canvas.scrollHeight - canvas.clientHeight) / 2;
-    }, []);
+        if (!canvas || hasCenteredRef.current) return;
 
+        const initialX = (canvas.clientWidth - 6000 * zoom) / 2;
+        const initialY = (canvas.clientHeight - 4000 * zoom) / 2;
+
+        onCameraPositionChange(initialX, initialY);
+
+        hasCenteredRef.current = true;
+    }, [zoom, onCameraPositionChange]);
 
     useEffect(() => {
         const canvas = canvasRef.current;
@@ -308,21 +327,33 @@ const Canvas = ({
         const handleWheel = (event: globalThis.WheelEvent) => {
             event.preventDefault();
 
-            const change = event.deltaY < 0 ? 0.1 : -0.1;
+            const rect = canvas.getBoundingClientRect();
 
-            onZoomChange(
-                Math.min(2, Math.max(0.25, zoom + change))
-            );
+            const pointerX = event.clientX - rect.left;
+            const pointerY = event.clientY - rect.top;
+
+            const factor = Math.exp(-event.deltaY * 0.002);
+
+            const newZoom = Math.min(2, Math.max(0.02, zoom * factor));
+
+            // Find the world position currently under the mouse
+            const worldX = (pointerX - cameraX) / zoom;
+            const worldY = (pointerY - cameraY) / zoom;
+
+            // Keep that same world position under the mouse
+            const newCameraX = pointerX - worldX * newZoom;
+            const newCameraY = pointerY - worldY * newZoom;
+
+            onZoomChange(newZoom);
+            onCameraPositionChange(newCameraX, newCameraY);
         };
 
-        canvas.addEventListener("wheel", handleWheel, {
-            passive: false,
-        });
+        canvas.addEventListener("wheel", handleWheel, { passive: false });
 
         return () => {
             canvas.removeEventListener("wheel", handleWheel);
         };
-    }, [zoom, onZoomChange]);
+    }, [zoom, cameraX, cameraY, onZoomChange, onCameraPositionChange]);
 
     return (
         <main
@@ -333,7 +364,7 @@ const Canvas = ({
             onPointerCancel={handlePointerUp}
             // onWheel={handleWheel}
             ref={canvasRef}
-            className={`relative w-full h-full overflow-auto select-none touch-none
+            className={`relative w-full h-full overflow-hidden select-none touch-none
         bg-[#fafafa]
         bg-[radial-gradient(circle,_#d1d5db_1px,_transparent_1px)]
         [background-size:22px_22px]
@@ -341,11 +372,9 @@ const Canvas = ({
       `}
         >
             <div
-                className="relative 
-                w-[6000px] h-[4000px]
-                "
+                className="relative w-[6000px] h-[4000px]"
                 style={{
-                    transform: `scale(${zoom})`,
+                    transform: `translate(${cameraX}px, ${cameraY}px) scale(${zoom})`,
                     transformOrigin: "0 0",
                 }}
             >

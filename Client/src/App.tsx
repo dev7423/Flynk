@@ -22,7 +22,11 @@ import {
 
 function App() {
   const [activeTool, setActiveTool] = useState<ToolType>("select");
-  const [zoom, setZoom] = useState(1);
+  const [camera, setCamera] = useState({
+    x: 0,
+    y: 0,
+    zoom: 1,
+  });
 
   const dispatch = useAppDispatch();
   const notes = useAppSelector((state) => state.notes.notes);
@@ -118,11 +122,33 @@ function App() {
           onMoveNote={moveNote}
           onResizeNote={resizeNote}
           onColorChange={changeNoteColor}
-          zoom={zoom}
-          onZoomChange={setZoom}
+          zoom={camera.zoom}
+          onZoomChange={(newZoom) =>
+            setCamera((prev) => ({
+              ...prev,
+              zoom: newZoom,
+            }))
+          }
+          cameraX={camera.x}
+          cameraY={camera.y}
+          onCameraPositionChange={(x, y) =>
+            setCamera((prev) => ({
+              ...prev,
+              x,
+              y,
+            }))
+          }
         />
       </div>
-      <ZoomControls zoom={zoom} onZoomChange={setZoom}/>
+      <ZoomControls
+        zoom={camera.zoom}
+        onZoomChange={(newZoom) =>
+          setCamera((prev) => ({
+            ...prev,
+            zoom: newZoom,
+          }))
+        }
+      />
     </div>
   );
 }
